@@ -1,0 +1,640 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>冠狀動脈 CTA 報告產生器 | 20261224</title>
+<meta name="claude:search" content="A coronary CT angiography report builder that walks through 18 coronary segments with per-lesion extent, composition, stenosis grade and high-risk plaque features, plus calcium scores, stents, grafts, image quality and other findings, then writes a plain-text English report. CAD-RADS 2.0 category, plaque burden and modifiers are calculated automatically and can be overridden, with a library of recommendation sentences. A numbered coronary anatomy diagram marks each segment's status. Interface is in Traditional Chinese.">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#0f1217);--ink:light-dark(#10131a,#e8eaee);--mute:light-dark(#5b6270,#9aa2b0);--line:light-dark(#d9dce2,#2a303a);--soft:light-dark(#f4f5f7,#171b22);--red:light-dark(#c1121f,#ff5a63);--blue:light-dark(#0b4f8a,#6fb0ec);--blue-soft:light-dark(#e6eef7,#13263a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Literata,Georgia,"Noto Serif TC",serif;overflow-x:clip}
+h1,h2,h3{line-height:1.15;margin:0;font-weight:700}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+pre,.scroll{overflow-x:auto}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+header{border-bottom:1px solid var(--line);padding:20px max(4vw,16px)}
+header .in{max-width:1320px;margin:0 auto;display:flex;flex-wrap:wrap;gap:12px 24px;align-items:end;justify-content:space-between}
+header h1{font-size:clamp(28px,4vw,40px)}
+header p{margin:6px 0 0;color:var(--mute);max-width:62ch}
+.acts{display:flex;flex-wrap:wrap;gap:8px}
+.btn,button[data-action]{min-height:44px;padding:8px 14px;border:1px solid var(--line);background:var(--bg);border-radius:8px}
+.btn:hover,button[data-action]:hover{border-color:var(--blue)}
+button:disabled{opacity:.45;cursor:default}
+.btn.pri{background:var(--blue);border-color:var(--blue);color:#fff}
+.btn.warn{border-color:var(--red);color:var(--red)}
+#tplMsg{font-size:14px;color:var(--blue);width:100%;text-align:end;margin:0}
+</style>
+<header>
+ <div class="in">
+  <div>
+   <h1>冠狀動脈 CTA 報告產生器</h1><p role="note" style="color:#a62d20;font-weight:700">20261224 審查版 · 僅供模擬病例驗證，未經臨床驗證，不可用於真實病人。</p>
+   <p>逐段確認 18 段冠狀動脈與其他所見，CAD-RADS 2.0 自動判定，產生英文純文字報告。</p>
+  </div>
+  <div class="acts">
+   <button class="btn" id="bNormal" type="button">套用正常模板</button>
+   <button class="btn" id="bSample" type="button">載入範例病例</button>
+   <button class="btn" id="bNew" type="button">新病例</button>
+  </div>
+  <p id="tplMsg"></p>
+ </div>
+</header>
+
+<style>
+.page{max-width:1320px;margin:0 auto;display:grid;grid-template-columns:minmax(0,1fr);gap:28px;padding:24px max(4vw,16px) 60px}
+@media(min-width:1000px){.page{grid-template-columns:minmax(0,1.15fr) minmax(0,1fr)}aside{position:sticky;top:12px;align-self:start;max-height:calc(100vh - 24px);overflow:auto;padding-right:4px}}
+#editor section{border-top:2px solid var(--ink);padding-top:14px;margin-bottom:30px}
+#editor section>h2{font-size:22px;margin-bottom:10px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px 14px;margin:8px 0}
+.grid label,label.f{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.grid .wide{grid-column:1/-1}
+input[type=number],input[type=text],textarea,select{font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);min-height:44px;color:var(--ink);width:100%}
+textarea{min-height:64px;resize:vertical}
+.checks{display:flex;flex-wrap:wrap;gap:6px 14px;margin:6px 0}
+.checks label,.segment-controls label{display:flex;align-items:center;gap:6px;font-size:15px;min-height:36px;color:var(--ink)}
+input[type=checkbox]{width:18px;height:18px;accent-color:var(--blue)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between}
+.hint{font-size:14px;color:var(--mute)}
+.group{margin-bottom:18px}
+.group>.bar{border-bottom:1px solid var(--line);padding:6px 0}
+.group h3{font-size:18px}
+.branchlist{font-size:14px;color:var(--mute);margin:6px 0}
+.segment{display:grid;grid-template-columns:minmax(0,10em) minmax(0,1fr);gap:8px 12px;align-items:center;padding:8px 0;border-top:1px solid var(--line)}
+.segment strong{display:flex;align-items:center;gap:8px;font-weight:600}
+.segment.hl{background:var(--blue-soft);border-radius:6px;padding-inline:8px;margin-inline:-8px}
+.segment-controls{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center}
+.segment-controls select{width:auto;min-width:12em}
+.num{display:inline-grid;place-items:center;width:24px;height:24px;border-radius:50%;font-size:12px;color:#fff;background:#9aa6b4;flex:none}
+.card{background:var(--soft);border-radius:10px;padding:12px;margin:8px 0}
+.card h3{font-size:16px}
+details{margin:8px 0}
+summary{cursor:pointer;min-height:40px;display:flex;align-items:center;font-weight:600}
+details details summary{font-weight:400}
+.warn{color:var(--red);font-size:14px;margin:4px 0}
+@media(max-width:560px){.segment{grid-template-columns:minmax(0,1fr)}}
+</style>
+<div class="page">
+<div id="editor"></div>
+
+<style>
+aside{display:flex;flex-direction:column;gap:22px}
+.result{border:2px solid var(--ink);border-radius:12px;padding:16px}
+.big{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap;margin-top:2px}
+.big strong{font-size:clamp(28px,3.6vw,42px);line-height:1.05}
+.mode{font-size:13px;padding:3px 9px;border-radius:12px;background:var(--blue-soft);color:var(--blue)}
+.mode.man{background:var(--red);color:#fff}
+#cadDesc{margin:6px 0 4px;color:var(--mute)}
+ul.why{margin:8px 0;padding-left:1.2em;font-size:14px}
+ul.why li.w{color:var(--red)}
+.sugg.match{outline:2px solid var(--blue)}
+.tag{font-size:12px;color:var(--blue);margin-left:6px}
+.dia{background:#fff;border-radius:12px;padding:8px;border:1px solid var(--line)}
+.dia .fig{position:relative}
+.dia img{width:100%;height:auto;display:block}
+.pin{position:absolute;transform:translate(-50%,-50%);width:4.2%;aspect-ratio:1;max-width:24px;min-width:17px;border-radius:50%;border:2px solid #fff;display:grid;place-items:center;font:700 10px/1 Literata,Georgia,serif;color:#fff;padding:0;box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.pin.pd{background:#fff;color:#10131a;border:2px dashed #5b6270}
+.pin.ns{opacity:.35}
+.leg{display:flex;flex-wrap:wrap;gap:4px 12px;font-size:13px;color:#3b4250;margin:6px 4px 2px}
+.leg span{display:flex;align-items:center;gap:5px}
+.leg i{width:12px;height:12px;border-radius:50%;display:inline-block}
+.rep h2{font-size:22px}
+#progress{font-size:14px;color:var(--mute);margin:6px 0}
+#issues ul{margin:4px 0;padding-left:1.2em;font-size:14px;color:var(--red)}
+#issues summary{font-size:14px;min-height:32px;color:var(--red)}
+.out{margin-top:14px}.out h3{font-size:18px}
+.out pre{background:var(--soft);padding:14px;border-radius:8px;font:13px/1.5 ui-monospace,Menlo,Consolas,monospace;white-space:pre-wrap;margin:8px 0 0;overflow:auto}
+#report{max-height:50vh}
+.out .btn{min-height:40px}
+#feedback{font-size:14px;color:var(--blue);margin:6px 0 0}
+</style>
+<aside>
+ <div class="result" id="cadBox"></div>
+ <div class="dia">
+  <div class="fig" id="fig"><img src="coronary.png" alt="冠狀動脈 18 段編號解剖圖" width="540" height="350"></div>
+  <div class="leg" id="leg"></div>
+ </div>
+ <div class="rep">
+  <div class="bar"><h2>英文報告</h2><button class="btn" id="copyAll" type="button" data-copy="all">複製全部</button></div>
+  <p id="progress"></p>
+  <div id="issues"></div>
+  <p id="feedback"></p>
+  <div class="out"><div class="bar"><h3>Findings</h3><button class="btn pri" type="button" data-copy="findings">複製 Findings</button></div><pre id="report"></pre></div>
+  <div class="out"><div class="bar"><h3>Impression</h3><button class="btn pri" type="button" data-copy="impression">複製 Impression</button></div><pre id="impression"></pre></div>
+ </div>
+</aside>
+</div>
+
+<script>
+{
+const segments=['RCA-proximal','RCA-middle','RCA-distal','R-PDA','LM','LAD-proximal','LAD-middle','LAD-distal','D1','D2','LCX-proximal','OM1','LCX-distal','OM2','LCX-PDA branch','RCA-PLB','RIM','LCX-PLB'];
+const groups={'RCA':[0,1,2,3,15],'LM／LAD':[4,5,6,7,8,9],'LCX':[10,11,12,13,14,17],'RIM':[16]};
+const templateNotShown=new Set(['LCX-PDA branch','RIM','LCX-PLB']);
+const calcium=['Total','LM','LAD','LCX','RCA'];
+const grades=['No visible stenosis (0%)','Minimal (1–24%)','Mild (25–49%)','Moderate (50–69%)','Severe (70–99%)','Occluded (100%)'];
+const ranges=[[0,0],[1,24],[25,49],[50,69],[70,99],[100,100]];
+const compositions=['Calcified','Partially calcified','Noncalcified'];
+const hrp=['Low attenuation','Positive remodeling','Spotty calcification','Napkin-ring sign'];
+const iqGrades=[['Excellent','Excellent'],['Good','Good'],['Average','Average'],['Fair','Fair'],['Poor','Poor'],['Nondiagnostic','Non-diagnostic']];
+const iqText={Excellent:'excellent',Good:'good',Average:'average',Fair:'fair',Poor:'poor',Nondiagnostic:'non-diagnostic'};
+const limitations=['Excessive noise','Suboptimal contrast enhancement','Motion','Misregistration','Interpolation/duplication','Beam hardening','Metal/streak','Blooming/overestimation','Underestimation'];
+const suggestionTexts={
+ '0':'CAD-RADS 0 Absence of CAD (No stenosis). Consider non-atherosclerotic causes of symptoms. No further evaluation of ACS is required.',
+ '1':'CAD-RADS 1 Minimal non-obstructive CAD (1–24% stenosis). Consider non-atherosclerotic causes of symptoms. No further evaluation of ACS is required.',
+ '2':'CAD-RADS 2 Mild non-obstructive CAD (25–49% stenosis). Consider non-atherosclerotic causes of symptoms. No further evaluation of ACS is required.',
+ '3':'CAD-RADS 3 Moderate stenosis (50–69%). Consider functional assessment.',
+ '4A':'CAD-RADS 4A Severe stenosis in 1 or 2 vessels (70–99% stenosis). Consider invasive coronary angiography or functional assessment.',
+ '4B':'CAD-RADS 4B More than 50% stenosis in the left main artery or severe stenosis in three vessels (70–99% stenosis). Consider invasive coronary angiography.',
+ '5':'CAD-RADS 5 Total occlusion (100%). Expedited invasive coronary angiography and revascularization if suspected acute occlusion.',
+ 'N':'CAD-RADS N Non-diagnostic study. Additional or alternative evaluation for ACS is needed.'};
+const SUGG_CATS=['0','1','2','3','4A','4B','5','N'];
+const impressionTemplates={
+ '0':'No coronary artery stenosis or plaque.',
+ '1':'Minimal coronary artery stenosis (1–24%). Consider cardiovascular risk factor modification.',
+ '2':'Mild coronary artery stenosis (25–49%). Consider cardiovascular risk factor modification and preventive therapy.',
+ '3':'Moderate coronary artery stenosis (50–69%). Consider functional assessment for myocardial ischemia, if clinically indicated.',
+ '4A':'Severe coronary artery stenosis (70–99%). Consider functional assessment for myocardial ischemia or invasive coronary angiography.',
+ '4B':'Left main stenosis ≥50% or severe three-vessel obstructive coronary artery disease. Invasive coronary angiography is recommended, if clinically appropriate.',
+ '5':'Total coronary artery occlusion (100%). Cardiology consultation is recommended for further evaluation and management.',
+ 'N':'Non-diagnostic examination. Obstructive coronary artery disease cannot be excluded. Consider further evaluation as clinically indicated.'};
+const DESC={'0':'Absence of CAD','1':'Minimal non-obstructive CAD (1–24%)','2':'Mild non-obstructive CAD (25–49%)','3':'Moderate stenosis (50–69%)','4A':'Severe stenosis (70–99%)','4B':'LM ≥50% or three-vessel obstructive (≥70%) disease','5':'Total coronary occlusion (100%)','N':'Non-diagnostic study'};
+const sections={
+ cardiac:{title:'Non-coronary Cardiac Findings',categories:['Chambers','Myocardium','Valves','Pericardium','Great vessels']},
+ extra:{title:'Extracardiac Findings',categories:['Lungs/pleura','Mediastinum/lymph nodes/esophagus','Breasts/chest wall','Upper abdomen','Bones/spine']}};
+const MODS=['N','HRP','S','G','E'];
+const note=`Note:
+RCA: right coronary artery; LAD: left anterior descending artery; LCX: left circumflex artery; PDA: posterior descending artery; D1: first diagonal artery; D2: second diagonal artery; OM1: first obtuse marginal artery; OM2: second obtuse marginal artery; PLB: postero-lateral branch; RIM: ramus intermedius; AM: acute marginal branch
+
+Recommended Quantitative Stenosis Grading:
+( Adapted from SCCT Guidelines for the Interpretation and Reporting of Coronary Computed Tomographic Angiography, 2026 )
+Grading scale for stenosis severity:
+Minimal (1–24 %)
+Mild (25–49 %)
+Moderate (50–69 %)
+Severe (70–99 %)
+Total occlusion (100 %)
+
+Grading scale for plaque burden:
+P1: Mild amount of plaque; calcium score: 1-100; Involvement of 1-2 segments
+P2: Moderate amount of plaque; calcium score: 101-300; Involvement of 3-4 segments
+P3: Severe amount of plaque; calcium score: 301-999; Involvement of 5-7 segments
+P4: Extensive amount of plaque; calcium score: 1000 or greater; Involvement of 8 or more segments.
+Plaque classification C: calcified ; S: non-calcified ; PC: partially calcified plaque
+
+Modifiers:
+N: clinically relevant non-diagnostic segment(s)
+HRP: high-risk plaque
+S: presence of stents
+G: coronary artery bypass grafts
+E: exceptions`;
+/* 解剖圖上 1–18 號的位置（% of image），順序同 segments */
+const PINS=[[27.6,14.6],[10.6,21.7],[3.1,43.1],[16.5,50.9],[48.9,46.9],[58.1,46],[70.6,38.9],[83,23.7],[66,47.4],[76.1,37.4],[48.1,56.3],[50.7,65.1],[37.8,76.3],[45.7,73.7],[18.9,53.7],[16.9,73.4],[54.4,52.6],[22.2,65.7]];
+const KEY='ccta-builder-v2';
+
+function fresh(){
+ return{segments:segments.map(()=>({status:'',reason:'',lesions:[],smallCaliber:false,excludeFromN:false,quality:{}})),
+  cacMode:'',cac:{},dominance:'',anatomy:[],stents:[],grafts:[],iqGrade:'',quality:{},qualityNote:'',
+  cardiac:{status:'',items:[]},extra:{status:'',items:[]},
+  auto:true,cad:'',burden:'',partialBurden:'',modifiers:{},
+  suggestions:SUGG_CATS.map(cat=>({cat,text:suggestionTexts[cat],include:false})),sample:false};
+}
+function applyNormal(s){
+ s.partialBurden='';
+ s.segments.forEach((item,i)=>{item.status=templateNotShown.has(segments[i])?'Not shown':'No plaques';item.smallCaliber=false;item.excludeFromN=false;item.lesions=[];item.reason=''});
+ for(const k of Object.keys(sections))s[k]={status:'normal',items:[]};
+ return s;
+}
+function sample(){
+ const s=applyNormal(fresh());
+ const L=(i,extent,comp,grade,percent,feat=[])=>{s.segments[i].status='Plaque present';s.segments[i].lesions.push({extent,composition:{[comp]:true},grade:String(grade),percent:String(percent??''),note:'',features:Object.fromEntries(feat.map(f=>[f,true]))})};
+ L(5,'Focal','Partially calcified',3,60,['Low attenuation','Positive remodeling']);
+ L(6,'Focal','Calcified',2,30);
+ L(0,'Focal','Calcified',1,20);
+ L(10,'Diffuse','Noncalcified',2,'');
+ s.segments[16].status='No plaques';
+ s.cacMode='measured';s.cac={Total:'152',LM:'0',LAD:'110',LCX:'12',RCA:'30'};
+ s.dominance='Right';s.iqGrade='Good';s.quality={Motion:true};
+ s.segments[1].quality={Motion:true};
+ s.extra={status:'abnormal',items:[{category:'Lungs/pleura',source:'Wide FOV',text:'A 4-mm solid nodule in the right lower lobe',flags:{}}]};
+ s.sample=true;return s;
+}
+
+let state;
+// Review build: do not restore or persist patient/form data.
+if(!state||!Array.isArray(state.segments))state=sample();
+if(!Array.isArray(state.suggestions)||state.suggestions.length!==SUGG_CATS.length||state.suggestions.some((x,i)=>x.cat!==SUGG_CATS[i]))state.suggestions=fresh().suggestions;
+const save=()=>{}; // Review build only: no persistent storage.
+
+const editor=document.querySelector('#editor');
+const cadBox=document.querySelector('#cadBox');
+const report=document.querySelector('#report');
+const copyBtns=[...document.querySelectorAll('[data-copy]')];
+const impBox=document.querySelector('#impression');
+const feedback=document.querySelector('#feedback');
+const valueAt=path=>path.split('.').reduce((item,key)=>item?.[key],state);
+const clean=v=>String(v??'').trim().replace(/\s+/g,' ');
+const escape=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const sentence=t=>/[.!?]$/.test(t)?t:t+'.';
+const chosen=obj=>Object.keys(obj??{}).filter(k=>obj[k]);
+const statusNames=[['Plaque present','Plaque present'],['No plaques','No plaques'],['Not shown','Not shown'],['Non-evaluable','Non-evaluable']];
+function select(path,choices,placeholder='待確認',label=''){
+ const options=[['',placeholder],...choices.map(i=>Array.isArray(i)?i:[i,i])];
+ return '<select data-path="'+path+'" aria-label="'+escape(label||placeholder)+'">'+options.map(([v,t])=>'<option value="'+escape(v)+'"'+(String(valueAt(path)??'')===String(v)?' selected':'')+'>'+escape(t)+'</option>').join('')+'</select>';
+}
+function input(path,type='text'){
+ const v=escape(valueAt(path));
+ if(type==='textarea')return '<textarea data-path="'+path+'">'+v+'</textarea>';
+ return '<input type="'+type+'" data-path="'+path+'" value="'+v+'"'+(type==='number'?' min="0" step="any"':'')+'>';
+}
+const field=(label,control,wide=false)=>'<label'+(wide?' class="wide"':'')+'>'+label+control+'</label>';
+function checks(path,options){
+ return '<div class="checks">'+options.map(name=>{const key=name.replaceAll('.','');
+  return '<label><input type="checkbox" data-path="'+path+'.'+key+'"'+(valueAt(path+'.'+key)?' checked':'')+'> '+escape(name)+'</label>'}).join('')+'</div>';
+}
+const button=(action,key,label,extras='')=>'<button type="button" data-action="'+action+'" data-key="'+key+'"'+extras+'>'+label+'</button>';
+const add=(path,label)=>button('add',path,label);
+const remove=path=>button('remove',path,'移除');
+const grid=c=>'<div class="grid">'+c+'</div>';
+const section=(title,body)=>'<section><h2>'+title+'</h2>'+body+'</section>';
+const detail=(id,title,body)=>'<details data-panel="'+id+'"><summary>'+title+'</summary>'+body+'</details>';
+const pairGrades=grades.map((g,i)=>[String(i),g]);
+
+/* ---------- colours for segment status ---------- */
+const COL=['#6fa3d6','#6fa3d6','#e2a33a','#e06a2c','#c1121f','#3a0a10'];
+function segColor(i){
+ const it=state.segments[i];
+ if(it.status==='Plaque present'){const g=Math.max(-1,...it.lesions.filter(l=>ranges[l.grade]).map(l=>Number(l.grade)));return g<0?'#8a6fb8':COL[g]}
+ if(it.status==='No plaques')return '#7d8a99';
+ if(it.status==='Non-evaluable')return '#8a6fb8';
+ if(it.status==='Not shown')return '#b9c0c9';
+ return '';
+}
+
+/* ---------- editors ---------- */
+function lesionEditor(path,index){
+ return '<div class="card"><div class="bar"><h3>病灶 '+(index+1)+'</h3>'+remove(path)+'</div>'+grid(
+  field('Extent',select(path+'.extent',['Focal','Multifocal','Diffuse']))+
+  '<div class="wide" role="group" aria-label="Plaque composition"><div class="hint">Plaque composition（可複選）</div>'+checks(path+'.composition',compositions)+'</div>'+
+  field('Stenosis',select(path+'.grade',pairGrades))+
+  field('精確百分比（選填）',input(path+'.percent','number'))+
+  field('備註（英文）',input(path+'.note'))
+ )+'<div class="hint">HRP features</div>'+checks(path+'.features',hrp)+'</div>';
+}
+function segmentEditor(index){
+ const item=state.segments[index],path='segments.'+index;
+ const caliber=item.status&&item.status!=='Not shown'?'<label><input type="checkbox" data-path="'+path+'.smallCaliber" aria-label="'+segments[index]+' Small caliber"'+(item.smallCaliber?' checked':'')+'> Small caliber</label>':'';
+ const c=segColor(index);
+ let body='<div class="segment" id="seg-'+index+'"><strong><span class="num" style="background:'+(c||'#c3c9d1')+'">'+(index+1)+'</span>'+segments[index]+'</strong><div class="segment-controls">'+select(path+'.status',statusNames,'待確認',segments[index])+caliber+'</div></div>';
+ if(item.status==='Plaque present')body+=item.lesions.map((_,i)=>lesionEditor(path+'.lesions.'+i,i)).join('')+add(path+'.lesions','新增病灶');
+ if(item.status==='Non-evaluable')body+=grid(field('原因（英文）',input(path+'.reason'),true)+'<label class="wide"><input type="checkbox" data-path="'+path+'.excludeFromN"'+(item.excludeFromN?' checked':'')+'> 經醫師確認此段 ≤1.5 mm、可排除於 CAD-RADS N 判定之外</label>');
+ return body;
+}
+function coronaryEditor(){
+ return section('冠狀動脈逐段確認',Object.entries(groups).map(([name,idx])=>{
+  const remaining=idx.filter(i=>!state.segments[i].status).length;
+  return '<div class="group"><div class="bar"><h3>'+name+' <span class="hint">待確認 '+remaining+'/'+idx.length+'</span></h3>'+button('normalGroup',name,'待確認段落 → No plaques',remaining?'':' disabled')+'</div><p class="branchlist">'+idx.map(i=>segments[i]).join(' · ')+'</p>'+idx.map(segmentEditor).join('')+'</div>';
+ }).join(''));
+}
+function cacEditor(){
+ return section('CAC · Equivalent Agatston Score',grid(field('檢查狀態',select('cacMode',[['measured','實測分數'],['notDone','未做']],'待填'),true)+
+  (state.cacMode==='measured'?calcium.map(n=>field(n,input('cac.'+n,'number'))).join(''):'')));
+}
+function records(list,label,render){
+ return state[list].map((_,i)=>{const path=list+'.'+i;
+  return '<div class="card"><div class="bar"><h3>'+label+' '+(i+1)+'</h3>'+remove(path)+'</div>'+grid(render(path))+'</div>'}).join('')+add(list,'新增 '+label);
+}
+function anatomyEditor(){
+ const branches=[3,14,15,17].map(i=>segments[i]+' · '+(state.segments[i].status||'待確認')).join('　');
+ return section('冠脈解剖',grid(field('Dominance',select('dominance',[['Right','Right'],['Left','Left'],['Co-dominant','Co-dominant']])))+
+  '<p class="hint">'+branches+'</p>'+
+  detail('anatomy','解剖變異／先天異常（'+state.anatomy.length+'）',records('anatomy','解剖所見',path=>
+   field('項目',select(path+'.type',['Separate LAD/LCX ostia','Anomalous origin/course','Myocardial bridging','Fistula','Other']))+
+   field('受影響血管',input(path+'.vessel'))+field('起源或開口',input(path+'.origin'))+field('走行',input(path+'.course'))+
+   (valueAt(path+'.type')==='Anomalous origin/course'?field('Ostial morphology',input(path+'.ostium'))+field('Proximal narrowing',input(path+'.narrowing'))+field('Intramural segment',input(path+'.intramural')):'')+
+   field('英文描述',input(path+'.note','textarea'),true))));
+}
+function deviceEditor(){
+ return section('Stent／Graft',detail('stents','Stent（'+state.stents.length+'）',records('stents','Stent',path=>
+  field('位置',input(path+'.location'))+field('Stenosis',select(path+'.grade',[...pairGrades,['non','Non-evaluable']]))+
+  (valueAt(path+'.grade')!=='non'?field('精確百分比（選填）',input(path+'.percent','number')):'')+field('備註（英文）',input(path+'.note'))
+ ))+detail('grafts','Graft（'+state.grafts.length+'）',records('grafts','Graft',path=>
+  field('快捷選項',select(path+'.preset',['LIMA–LAD','RIMA','SVG–OM','SVG–PDA','Radial artery graft'],'自訂'))+
+  field('Conduit/type',input(path+'.conduit'))+field('Proximal anastomosis',input(path+'.proximal'))+
+  field('Distal anastomosis',input(path+'.distal'))+field('Patency',input(path+'.patency'))+field('Lesion',input(path+'.lesion'))+
+  field('Distal runoff',input(path+'.runoff'))
+ )));
+}
+function qualityEditor(){
+ const marked=segments.filter((_,i)=>chosen(state.segments[i].quality).length).length;
+ return section('Image Quality',grid(field('整體影像品質',select('iqGrade',iqGrades)))+
+  detail('quality','影像限制'+(chosen(state.quality).length+marked?'（'+(chosen(state.quality).length?'整體 '+chosen(state.quality).length+' 項':'')+(marked?(chosen(state.quality).length?'、':'')+marked+' 段':'')+'）':''),
+   '<h3 style="font-size:16px;margin-top:6px">整體限制</h3>'+checks('quality',limitations)+
+   field('整體備註（英文）',input('qualityNote','textarea'))+
+   '<h3 style="font-size:16px;margin-top:12px">個別段落</h3>'+
+   segments.map((name,i)=>detail('quality-'+i,name+(chosen(state.segments[i].quality).length?' · '+chosen(state.segments[i].quality).join('、'):''),checks('segments.'+i+'.quality',limitations))).join('')));
+}
+function findingsEditor(key){
+ const{title,categories}=sections[key],item=state[key];
+ return section(title,'<div class="bar" style="justify-content:start">'+
+  button('finding',key+':normal','No significant findings',' aria-pressed="'+(item.status==='normal')+'"'+(item.status==='normal'?' style="background:var(--blue);color:#fff;border-color:var(--blue)"':''))+
+  button('finding',key+':abnormal','有異常',' aria-pressed="'+(item.status==='abnormal')+'"'+(item.status==='abnormal'?' style="background:var(--red);color:#fff;border-color:var(--red)"':''))+'</div>'+
+  (item.status==='abnormal'?item.items.map((_,i)=>{const path=key+'.items.'+i;
+   return '<div class="card"><div class="bar"><h3>所見 '+(i+1)+'</h3>'+remove(path)+'</div>'+grid(
+    field('分類',select(path+'.category',categories,'選填'))+
+    (key==='extra'?field('影像來源',select(path+'.source',['Wide FOV','Scout/localizer'],'選填')):'')+
+    field('英文描述',input(path+'.text','textarea'),true))+checks(path+'.flags',['列入 impression'])+'</div>'}).join('')+add(key+'.items','新增所見'):item.status?'':'<div class="hint">待確認</div>'));
+}
+
+/* ---------- CAD-RADS auto ---------- */
+const gradeValid=item=>{
+ if(!ranges[item.grade])return false;
+ if(item.percent===''||item.percent===undefined)return true;
+ const[min,max]=ranges[item.grade],v=Number(item.percent);
+ return Number.isFinite(v)&&v>=min&&v<=max;
+};
+const measured=n=>{const v=state.cac[n];return v!==undefined&&v!==''&&Number.isFinite(Number(v))&&Number(v)>=0};
+const formatScore=v=>{const n=Number(v);return Number.isInteger(n)?n.toFixed(1):String(n)};
+const territories={RCA:groups.RCA,LAD:groups['LM／LAD'].filter(i=>segments[i]!=='LM'),LCX:groups.LCX};
+const pBand=n=>n>=1000?'P4':n>=301?'P3':n>=101?'P2':n>=1?'P1':'';
+const pSeg=n=>n>=8?'P4':n>=5?'P3':n>=3?'P2':n>=1?'P1':'';
+const rangeTxt=g=>{const[a,b]=ranges[g];return a===b?a+'%':a+'–'+b+'%'};
+
+function autoCad(){
+ const why=[],warn=[];
+ const incomplete=[],nonEval=[],excludedNonEval=[],small=[];
+ const st=state.segments.map((item,i)=>{
+  if(!item.status)incomplete.push(segments[i]);
+  if(item.status==='Non-evaluable'){if(item.excludeFromN)excludedNonEval.push(segments[i]);else nonEval.push(segments[i]);}
+  if(item.status!=='Plaque present')return -1;
+  if(item.smallCaliber)small.push(segments[i]);
+  const ok=item.lesions.filter(gradeValid);
+  if(!item.lesions.length||item.lesions.some(l=>!l.extent||!chosen(l.composition).length||!gradeValid(l)))warn.push(segments[i]+' 病灶資料未填完'+(ok.length?'，已依已填病灶計算':''));
+  return ok.length?Math.max(...ok.map(l=>Number(l.grade))):0;
+ });
+ const sites=st.flatMap((g,i)=>g>=0?[{site:segments[i],g}]:[]);
+ state.stents.forEach((s,i)=>{
+  if(s.grade==='non')nonEval.push('Stent '+(i+1));
+  else if(gradeValid(s))sites.push({site:(clean(s.location)||'Stent '+(i+1))+'（in-stent）',g:Number(s.grade)});
+ });
+ const max=Math.max(-1,...sites.map(s=>s.g));
+ const worst=sites.filter(s=>s.g===max).map(s=>s.site);
+ const lm=st[4];
+ const severe=Object.entries(territories).filter(([,idx])=>idx.some(i=>st[i]===4)).map(([v])=>v);
+ let cat;
+ if(max===5){cat='5';why.push('Occluded：'+worst.join('、')+' → 5')}
+ else if(lm>=3){cat='4B';why.push('LM '+rangeTxt(lm)+'（≥50%）→ 4B')}
+ else if(severe.length===3){cat='4B';why.push('RCA、LAD、LCX 皆重度狹窄 → 4B')}
+ else if(max<0){cat='0';why.push('無斑塊 → 0')}
+ else{cat=['1','1','2','3','4A'][max];why.push('最嚴重：'+worst.join('、')+' '+rangeTxt(max)+' → '+cat+(max===0?'（有斑塊、無可見狹窄）':''))}
+ const nd=state.iqGrade==='Nondiagnostic';
+ const partial=Boolean(nonEval.length||nd);
+ if(partial){
+  const label=nonEval.length?'不可評估：'+nonEval.join('、'):'整體影像品質 Nondiagnostic';
+  if(max<3){cat='N';why.push(label+'，可評估段落未達 50% → N');}
+  else{why.push(label+'，保留已知 ≥50% 狹窄分類 '+cat+' 並加 /N');}
+  warn.push('請覆核不可評估段落、已知狹窄的可靠性及整體斑塊負荷。');
+ }
+ if(excludedNonEval.length)warn.push('依醫師確認排除於 N 判定之外：'+excludedNonEval.join('、')+'。');
+ if(st[16]===4&&max===4&&lm<3&&severe.length===2)warn.push('RIM 有重度狹窄，請覆核病灶歸屬及三支血管條件。');
+ if(small.length)warn.push('有斑塊且標記 Small caliber：'+small.join('、')+'（請確認血管口徑及納入條件）');
+ let P='';
+ const count=state.segments.filter(i=>i.status==='Plaque present').length;
+ if(partial){
+  const confirmed=['P1','P2','P3','P4'].includes(state.partialBurden)?state.partialBurden:'';
+  if(confirmed){P=confirmed;why.push('醫師確認總斑塊負荷可可靠評估 → '+P);}
+  else warn.push('部分不可評估：若總斑塊負荷仍可可靠評估，請選擇 P1–P4；否則保留空白。');
+ }else if(cat!=='0'){
+  const cacP=state.cacMode==='measured'&&measured('Total')?pBand(Number(state.cac.Total)):'';
+  const segP=pSeg(count);
+  if(cacP){P=cacP;why.push('Total CAC '+formatScore(state.cac.Total)+' → '+P);if(segP&&segP!==cacP)warn.push('依斑塊段數（'+count+' 段）為 '+segP+'，與 CAC 結果不同；CAD-RADS 2.0 以 CAC 為優先。')}
+  else{P=segP;why.push('有斑塊 '+count+' 段 → '+P+(state.cacMode==='measured'?'（CAC 0 或未填，改用段數）':'（無 CAC，改用段數）'))}
+ }
+ const M={};
+ if(partial&&cat!=='N')M.N=true;
+ const h=[];state.segments.forEach((it,i)=>{if(it.status==='Plaque present'&&it.lesions.some(l=>chosen(l.features).length>=2))h.push(segments[i])});
+ if(h.length){M.HRP=true;why.push('≥2 項 HRP features：'+h.join('、')+' → HRP')}
+ if(state.stents.length){M.S=true;why.push('有 Stent → S')}
+ if(state.grafts.length){M.G=true;why.push('有 Graft → G')}
+ if(incomplete.length)warn.unshift('尚有 '+incomplete.length+' 段未確認，為暫定結果');
+ return{cat,P,M,why,warn,worst,max,partial};
+}
+const code=(cad,burden,mods)=>[cad,burden,...MODS.filter(m=>mods[m]&&!(m==='N'&&cad==='N'))].filter(Boolean).join('/');
+
+function cadEditor(a){
+ const man=!state.auto;
+ const autoCode='CAD-RADS '+code(a.cat,a.P,{...a.M,E:state.modifiers.E});
+ return '<div class="hint">CAD-RADS 2.0</div><div class="big"><strong>CAD-RADS '+escape(code(state.cad,state.burden,state.modifiers)||'—')+'</strong><span class="mode'+(man?' man':'')+'">'+(man?'手動':'自動')+'</span></div>'+
+  '<p id="cadDesc">'+escape(DESC[state.cad]||'')+(state.sample?'　（目前為範例病例）':'')+'</p>'+
+  '<ul class="why">'+(man?'<li class="w">自動判定為 '+escape(autoCode)+'</li>':'')+a.warn.map(t=>'<li class="w">'+escape(t)+'</li>').join('')+a.why.map(t=>'<li>'+escape(t)+'</li>').join('')+'</ul>'+
+  (a.partial?'<div class="card"><div class="hint">部分不可評估：僅在總斑塊負荷可可靠評估時，由醫師確認 P 分類。</div>'+grid(field('已確認總 plaque burden',select('partialBurden',['P1','P2','P3','P4'],'未確認／無法可靠評估'),true))+'</div>':'')+
+  detail('override','手動調整',grid(field('CAD-RADS',select('cad',['0','1','2','3','4A','4B','5','N'],'—'))+field('Plaque burden',select('burden',['P1','P2','P3','P4'],'無')))+
+   '<div class="hint">Modifiers（E 需人工判定）</div>'+checks('modifiers',MODS)+(man?button('auto','','還原自動判定'):''))+
+  detail('suggestions','建議句庫',state.suggestions.map((item,i)=>'<div class="card sugg'+(item.cat===state.cad?' match':'')+'"><label style="display:flex;gap:8px;align-items:center;min-height:36px"><input type="checkbox" data-path="suggestions.'+i+'.include"'+(item.include?' checked':'')+'> 加入建議句'+(item.cat===state.cad?'<span class="tag">符合目前分類</span>':'')+'</label>'+field('建議句（可修改）',input('suggestions.'+i+'.text','textarea'))+'</div>').join(''));
+}
+
+/* ---------- report ---------- */
+function stenosis(item){
+ const grade=grades[item.grade];if(!grade)return '';
+ if(item.grade==='0')return 'without visible luminal stenosis';
+ if(item.grade==='5')return 'causing occlusion (100%)';
+ const d=grade.toLowerCase().split(' (');
+ return 'causing '+d[0]+' ('+(item.percent?item.percent+'%':d[1].slice(0,-1))+') stenosis';
+}
+function lesionText(item){
+ const features=chosen(item.features);
+ const types=compositions.filter(t=>item.composition?.[t]).map(t=>t.toLowerCase());
+ const comp=types.length>1?types.slice(0,-1).join(', ')+' and '+types.at(-1):types[0];
+ const desc=[item.extent,comp,types.length>1?'plaques':'plaque',stenosis(item)].filter(Boolean).join(' ');
+ return sentence([desc,features.length?'HRP features: '+features.map(f=>f.toLowerCase()).join(', '):'',clean(item.note)].filter(Boolean).join('; '));
+}
+function segmentText(item){
+ if(!item.status||item.status==='Not shown')return item.status;
+ let d=item.status;
+ if(item.status==='Plaque present')d=item.lesions.map(lesionText).join(' ');
+ if(item.status==='Non-evaluable')d=sentence('Non-evaluable'+(clean(item.reason)?' due to '+clean(item.reason):''));
+ return item.smallCaliber?['Small caliber.',d&&sentence(d)].filter(Boolean).join(' '):d;
+}
+const labeled=(item,fields)=>fields.flatMap(([k,l])=>clean(item[k])?[l+' '+clean(item[k])]:[]);
+function findingText(item){const b=clean(item.text);return b?sentence((item.category?item.category+': ':'')+(item.source?'['+item.source+'] ':'')+b):''}
+function worstFindingText(){
+ const f=state.segments.flatMap((item,i)=>item.status==='Plaque present'?item.lesions.filter(gradeValid).map(l=>({site:segments[i],grade:Number(l.grade)})):[]);
+ for(const s of state.stents){const loc=clean(s.location);if(loc&&gradeValid(s)&&Number(s.grade)>0)f.push({site:loc+' (in-stent)',grade:Number(s.grade)})}
+ if(!f.length)return state.segments.some(i=>!i.status||i.status==='Non-evaluable'||i.status==='Plaque present')||state.stents.length||state.grafts.length||state.cad==='N'?'No most severe stenotic site identified from the documented findings.':'No focal stenotic site identified.';
+ const w=Math.max(...f.map(i=>i.grade));
+ const sites=[...new Set(f.filter(i=>i.grade===w).map(i=>i.site))];
+ const loc=sites.length===1?sites[0]:sites.slice(0,-1).join(', ')+' and '+sites.at(-1);
+ return ['Plaque without visible stenosis','Minimal stenosis (1–24%)','Mild stenosis (25–49%)','Moderate stenosis (50–69%)','Severe stenosis (70–99%)','Total occlusion (100%)'][w]+' at '+loc+'.';
+}
+function reportText(){
+ const lines=['CTA heart was performed with rapid i.v. contrast administration.'];
+ if(state.iqGrade)lines.push('Image quality: '+iqText[state.iqGrade]+'.');
+ const lim=[...chosen(state.quality),clean(state.qualityNote)].filter(Boolean);
+ state.segments.forEach((item,i)=>{const v=chosen(item.quality);if(v.length)lim.push(segments[i]+': '+v.join(', '))});
+ if(lim.length)lines.push('Image limitations: '+sentence(lim.join('; ')));
+ lines.push('');
+ const score=n=>state.cacMode==='notDone'?'not performed':state.cacMode==='measured'&&measured(n)?formatScore(state.cac[n]):'';
+ lines.push('* Total Calcium Score (Equivalent Agatston Score) is '+score('Total'));
+ for(const n of calcium.slice(1))lines.push('   '+n+' calcium score is '+score(n));
+ lines.push('','* Stenosis of coronary arteries: (percentage represents stenotic severity of luminal diameter)');
+ state.segments.forEach((item,i)=>lines.push((i+1)+'. '+segments[i]+': '+segmentText(item)));
+ if(state.dominance==='Co-dominant')lines.push('');
+ if(state.dominance)lines.push('* Dominance of coronary arteries: '+sentence(state.dominance));
+ for(const item of state.anatomy)if(item.type)lines.push('* Coronary anatomy: '+sentence([item.type,...labeled(item,[['vessel','vessel:'],['origin','origin/ostium:'],['course','course:']]),...(item.type==='Anomalous origin/course'?labeled(item,[['ostium','ostial morphology:'],['narrowing','proximal narrowing:'],['intramural','intramural segment:']]):[]),clean(item.note)].filter(Boolean).join('; ')));
+ for(const s of state.stents)if(clean(s.location))lines.push('* Stent: '+sentence([clean(s.location),s.grade==='non'?'Non-evaluable':grades[s.grade],s.grade!=='non'&&s.percent?'estimated stenosis '+s.percent+'%':'',clean(s.note)].filter(Boolean).join('; ')));
+ for(const g of state.grafts)if(clean(g.conduit))lines.push('* Graft: '+sentence([clean(g.conduit),...labeled(g,[['proximal','proximal anastomosis:'],['distal','distal anastomosis:'],['patency','patency:'],['lesion','lesion:'],['runoff','distal runoff:']])].join('; ')));
+ const imp=[];
+ for(const[key,{title}]of Object.entries(sections)){
+  const{status,items}=state[key];
+  if(status==='normal')lines.push('* '+title+': No significant findings.');
+  if(status==='abnormal'){const t=items.map(findingText).filter(Boolean);if(t.length)lines.push('* '+title+': '+t.join(' '));imp.push(...items.filter(i=>i.flags?.['列入 impression']).map(findingText).filter(Boolean))}
+ }
+ for(const s of state.suggestions)if(s.include&&clean(s.text))lines.push(clean(s.text));
+ const con=[];
+ if(state.cad)con.push('CAD-RADS '+code(state.cad,state.burden,state.modifiers)+'. '+impressionTemplates[state.cad]+(state.cad!=='N'&&state.modifiers.N?' Some coronary segments are non-diagnostic; further stenosis cannot be excluded.':''));
+ con.push(worstFindingText());
+ con.push('Total Calcium Score (Equivalent Agatston Score) is '+(score('Total')||'____')+'.');
+ con.push(...imp);
+ const findings=[...lines.map(l=>l.trimEnd()),'',note].join('\n');
+ const impression=con.map((t,i)=>(i+1)+'. '+t).join('\n');
+ return{findings,impression,all:findings+'\n\nImpression:\n'+impression};
+}
+function verify(){
+ const pending=[],advisory=[];
+ if(!state.cacMode)pending.push('CAC 檢查狀態');
+ if(state.cacMode==='measured'){
+  const miss=calcium.filter(n=>!measured(n));
+  if(miss.length)pending.push('CAC 分數 · '+miss.join('、'));
+  else{const sub=calcium.slice(1).reduce((s,n)=>s+Number(state.cac[n]),0);if(Math.abs(sub-Number(state.cac.Total))>1e-8)advisory.push('CAC Total 與四支分數加總不一致（加總 '+formatScore(sub)+'），請核對。')}
+ }
+ const ms=state.segments.flatMap((it,i)=>it.status?[]:[segments[i]]);
+ if(ms.length)pending.push('血管段落 · '+ms.join('、'));
+ state.segments.forEach((it,i)=>{
+  if(it.status!=='Plaque present')return;
+  if(!it.lesions.length)pending.push(segments[i]+' · 新增病灶');
+  it.lesions.forEach((l,j)=>{const tag=segments[i]+' 病灶 '+(j+1);
+   if(!l.extent||!chosen(l.composition).length||!ranges[l.grade])pending.push(tag+' · Extent／Composition／Stenosis');
+   else if(!gradeValid(l))pending.push(tag+' · 精確百分比與狹窄級距不一致')});
+ });
+ if(!state.dominance)pending.push('Dominance');
+ state.anatomy.forEach((it,i)=>{if(!it.type)pending.push('解剖所見 '+(i+1)+' · 項目')});
+ state.stents.forEach((it,i)=>{if(!clean(it.location)||!it.grade)pending.push('Stent '+(i+1)+' · 位置／Stenosis');else if(it.grade!=='non'&&!gradeValid(it))pending.push('Stent '+(i+1)+' · 精確百分比與狹窄級距不一致')});
+ state.grafts.forEach((it,i)=>{if(!clean(it.conduit))pending.push('Graft '+(i+1)+' · Conduit/type')});
+ if(!state.iqGrade)pending.push('整體影像品質');
+ for(const[key,{title}]of Object.entries(sections)){const{status,items}=state[key];if(!status)pending.push(title);if(status==='abnormal'&&(!items.length||items.some(i=>!clean(i.text))))pending.push(title+' · 英文描述')}
+ if(!state.cad)pending.push('最終 CAD-RADS');
+ if(state.suggestions.some(i=>i.include&&!clean(i.text)))pending.push('已選建議句 · 英文文字');
+ return{pending,advisory};
+}
+
+/* ---------- diagram ---------- */
+document.querySelector('#leg').innerHTML=[['No plaques','#7d8a99'],['Minimal','#6fa3d6'],['Mild','#e2a33a'],['Moderate','#e06a2c'],['Severe','#c1121f'],['Occluded','#3a0a10'],['Non-evaluable','#8a6fb8']].map(([t,c])=>'<span><i style="background:'+c+'"></i>'+t+'</span>').join('')+'<span>白圈：待確認　淡色：Not shown</span>';
+function drawPins(){
+ const fig=document.querySelector('#fig');
+ fig.querySelectorAll('.pin').forEach(p=>p.remove());
+ fig.insertAdjacentHTML('beforeend',PINS.map(([x,y],i)=>{const c=segColor(i),st=state.segments[i].status;
+  return '<button type="button" class="pin'+(c?'':' pd')+(st==='Not shown'?' ns':'')+'" data-go="'+i+'" style="left:'+x+'%;top:'+y+'%;'+(c?'background:'+c:'')+'" title="'+segments[i]+' · '+(st||'待確認')+'">'+(i+1)+'</button>'}).join(''));
+}
+
+/* ---------- render ---------- */
+function renderEditor(preserve=true){
+ const open=new Set([...document.querySelectorAll('details[open][data-panel]')].map(e=>e.dataset.panel));
+ const active=document.activeElement?.dataset?.path;
+ editor.innerHTML=cacEditor()+coronaryEditor()+anatomyEditor()+deviceEditor()+qualityEditor()+findingsEditor('cardiac')+findingsEditor('extra');
+ update(open);
+ if(preserve){
+  for(const e of document.querySelectorAll('details[data-panel]'))e.open=open.has(e.dataset.panel);
+  if(active)[...document.querySelectorAll('[data-path]')].find(e=>e.dataset.path===active)?.focus({preventScroll:true});
+ }
+}
+function update(open){
+ const a=autoCad();
+ if(state.auto){state.cad=a.cat;state.burden=a.P;state.modifiers={...a.M,E:!!state.modifiers.E}}
+ if(!open)open=new Set([...cadBox.querySelectorAll('details[open][data-panel]')].map(e=>e.dataset.panel));
+ const ae=document.activeElement;
+ const typing=ae&&cadBox.contains(ae)&&ae.tagName==='TEXTAREA';
+ if(!typing){
+  const active=ae&&cadBox.contains(ae)?ae.dataset.path:null;
+  const scroll=cadBox.closest('aside').scrollTop;
+  cadBox.innerHTML=cadEditor(a);
+  for(const e of cadBox.querySelectorAll('details[data-panel]'))e.open=open.has(e.dataset.panel);
+  if(active)[...cadBox.querySelectorAll('[data-path]')].find(e=>e.dataset.path===active)?.focus({preventScroll:true});
+  cadBox.closest('aside').scrollTop=scroll;
+ }
+ const{pending,advisory}=verify();
+ const issues=document.querySelector('#issues');
+ const was=issues.querySelector('details')?.open;
+ const done=state.segments.filter(i=>i.status).length;
+ document.querySelector('#progress').textContent=done+'/18 段已確認 · '+(pending.length?pending.length+' 組必填項目待確認':'可以複製');
+ issues.innerHTML=(pending.length?'<details '+(was===false?'':'open')+'><summary>必填項目待確認</summary><ul>'+pending.map(i=>'<li>'+escape(i)+'</li>').join('')+'</ul></details>':'')+advisory.map(i=>'<p class="warn">'+escape(i)+'</p>').join('');
+ const rt=reportText();report.textContent=rt.findings;impBox.textContent=rt.impression;
+ copyBtns.forEach(b=>b.disabled=Boolean(pending.length));
+ feedback.textContent='';
+ drawPins();
+ editor.querySelectorAll('.segment').forEach(el=>{const i=Number(el.id.slice(4));const c=segColor(i);el.querySelector('.num').style.background=c||'#c3c9d1'});
+ save();
+}
+function addRecord(path){valueAt(path).push(path.endsWith('.lesions')?{features:{},composition:{}}:path.endsWith('.items')?{flags:{}}:{})}
+
+/* ---------- events ---------- */
+const OVR=/^(cad|burden|modifiers\.(N|HRP|S|G))$/;
+function onInput(e){
+ const t=e.target,path=t.dataset.path;if(!path)return;
+ if(e.type==='change'&&t.tagName!=='SELECT'&&t.type!=='checkbox')return;
+ if(e.type==='input'&&(t.tagName==='SELECT'||t.type==='checkbox'))return;
+ document.querySelector('#tplMsg').textContent='';
+ state.sample=false;
+ if(OVR.test(path)&&state.auto){state.auto=false}
+ const keys=path.split('.'),key=keys.pop();
+ const holder=keys.length?valueAt(keys.join('.')):state;
+ holder[key]=t.type==='checkbox'?t.checked:t.value;
+ if(/^(segments\.|cac\.|cacMode$|iqGrade$|stents\.|grafts\.)/.test(path)){state.partialBurden='';}
+ if(/^segments\.\d+\.status$/.test(path))holder.excludeFromN=false;
+ if(/^segments\.\d+\.status$/.test(path)&&t.value==='Plaque present'&&!holder.lesions.length)holder.lesions.push({features:{},composition:{}});
+ if(/^grafts\.\d+\.preset$/.test(path)&&t.value){const[c,d]=t.value.split('–');holder.conduit=c;if(d)holder.distal=d}
+ if(t.tagName==='SELECT'||t.type==='checkbox')renderEditor();else update();
+}
+document.addEventListener('input',onInput);
+document.addEventListener('change',onInput);
+document.addEventListener('click',e=>{
+ const pin=e.target.closest('[data-go]');
+ if(pin){const el=document.querySelector('#seg-'+pin.dataset.go);el.scrollIntoView({behavior:'smooth',block:'center'});el.classList.add('hl');setTimeout(()=>el.classList.remove('hl'),1600);el.querySelector('select')?.focus({preventScroll:true});return}
+ const b=e.target.closest('button[data-action]');if(!b)return;
+ const{action,key}=b.dataset;state.sample=false;
+ if((action==='add'||action==='remove')&&/^(segments\.|stents|grafts)/.test(key)||action==='normalGroup')state.partialBurden='';
+ if(action==='normalGroup')for(const i of groups[key])if(!state.segments[i].status)state.segments[i].status='No plaques';
+ if(action==='add')addRecord(key);
+ if(action==='remove'){const s=key.lastIndexOf('.');valueAt(key.slice(0,s)).splice(Number(key.slice(s+1)),1)}
+ if(action==='finding'){const[n,m]=key.split(':');state[n].status=m==='normal'?'normal':'abnormal';if(m==='abnormal'&&!state[n].items.length)addRecord(n+'.items')}
+ if(action==='auto')state.auto=true;
+ renderEditor();
+});
+function armed(btn,label,fn){
+ let on=false;
+ btn.addEventListener('click',()=>{
+  if(!on){on=true;btn.textContent='再按一次確認';btn.classList.add('warn');setTimeout(()=>{on=false;btn.textContent=label;btn.classList.remove('warn')},3000);return}
+  on=false;btn.textContent=label;btn.classList.remove('warn');fn();
+ });
+}
+armed(document.querySelector('#bNormal'),'套用正常模板',()=>{applyNormal(state);state.sample=false;renderEditor();document.querySelector('#tplMsg').textContent='已套用正常模板。請確認 CAC、Dominance、影像品質和 CAD-RADS。'});
+armed(document.querySelector('#bSample'),'載入範例病例',()=>{state=sample();renderEditor(false)});
+armed(document.querySelector('#bNew'),'新病例',()=>{state=fresh();document.querySelector('#tplMsg').textContent='';renderEditor(false);report.scrollTop=0;scrollTo(0,0)});
+const NAMES={findings:'Findings',impression:'Impression',all:'完整報告'};
+copyBtns.forEach(btn=>btn.addEventListener('click',async()=>{
+ if(verify().pending.length)return;
+ const k=btn.dataset.copy,text=reportText()[k];
+ try{await navigator.clipboard.writeText(text);feedback.textContent='已複製 '+NAMES[k]+'。';const t=btn.textContent;btn.textContent='已複製';setTimeout(()=>btn.textContent=t,1500)}
+ catch(err){const el=k==='impression'?impBox:report;const r=document.createRange();r.selectNodeContents(el);const s=getSelection();s.removeAllRanges();s.addRange(r);feedback.textContent='剪貼簿寫入受限。已選取 '+(k==='all'?'Findings':NAMES[k])+'，可按 Ctrl+C 或 ⌘C 複製。'}
+}));
+renderEditor(false);
+}
+</script>
+</body>
+</html>
